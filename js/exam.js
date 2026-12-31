@@ -3,10 +3,25 @@
   const app = document.getElementById("app");
   const TOTAL = 100, PASS = 60;
   let limitMin = 120;
+  let scope = new URLSearchParams(location.search).get("scope") === "tzi" ? "tzi" : "all";
+  const lecNums = [...new Set(Q.filter((q) => q.l).map((q) => q.l))].sort((a, b) => a - b);
+  const lecSel = new Set(); // порожньо = усі лекції
+  const tziPool = () => Q.filter((q) => q.t === "tzi" && (!lecSel.size || lecSel.has(q.l || 0)));
+  const title = (s) => (s === "tzi" ? "Іспит з ТЗІ" : "ЄДКІ симулятор");
   let timerId = null, keyHandler = null;
 
   /* Добір 100 питань: пропорційно до розміру тем, мінімум 3 на тему, без дублікатів за змістом. */
+  function composeTzi() {
+    const used = new Set(), out = [];
+    for (const q of shuffle(tziPool())) {
+      if (q.g) { if (used.has(q.g)) continue; used.add(q.g); }
+      out.push(q);
+      if (out.length >= TOTAL) break;
+    }
+    return out.map((q) => ({ id: q.id, order: shuffle([0, 1, 2, 3]) }));
+  }
   function compose() {
+    if (scope === "tzi") return composeTzi();
     const pools = TOPICS.map((t) => ({ key: t.key, qs: shuffle(Q.filter((q) => q.t === t.key)) }));
     const sum = pools.reduce((s, p) => s + p.qs.length, 0);
     const quota = pools.map((p) => Math.max(3, Math.floor((TOTAL * p.qs.length) / sum)));
@@ -40,20 +55,33 @@
     const drawSeg = () => seg.replaceChildren(...[[60, "60 хв"], [90, "90 хв"], [120, "120 хв"], [0, "без таймера"]].map(([v, l]) =>
       h("button", { type: "button", "aria-pressed": String(limitMin === v), onclick: () => { limitMin = v; drawSeg(); } }, l)));
     drawSeg();
+    const scopeSeg = h("div", { class: "seg" });
+    const drawScope = () => scopeSeg.replaceChildren(...[["all", "Весь ЄДКІ"], ["tzi", "Лише ТЗІ"]].map(([v, l]) =>
+      h("button", { type: "button", "aria-pressed": String(scope === v), onclick: () => { scope = v; renderStart(); } }, l)));
+    drawScope();
+    const lecBox = h("div", { class: "seg lec-chips" });
+    const drawLec = () => lecBox.replaceChildren(...[["all", "Усі лекції"], ...lecNums.map((n) => [n, "Л" + n]), [0, "Базові"]].map(([v, l]) =>
+      h("button", { type: "button", "aria-pressed": String(v === "all" ? !lecSel.size : lecSel.has(v)),
+        onclick: () => { if (v === "all") lecSel.clear(); else { lecSel.has(v) ? lecSel.delete(v) : lecSel.add(v); } renderStart(); } }, l)));
+    drawLec();
     app.replaceChildren(
-      h("h1", { text: "ЄДКІ симулятор" }),
-      h("p", { class: "lead", text: `${TOTAL} питань з усіх тем у пропорції до їх обсягу. Правильність і розбір — лише після завершення. Умовний прохідний бал у симуляторі — ${PASS}%.` }),
+      h("h1", { text: title(scope) }),
+      h("p", { class: "lead", text: scope === "tzi"
+        ? `${TOTAL} випадкових питань лише з ТЗІ (питання за лекціями та базові). У вибраному наборі їх ${tziPool().length}${tziPool().length < TOTAL ? " (менше за 100 — буде використано всі)" : ", тож кожна спроба різна"}. Правильність і розбір — лише після завершення. Умовний прохідний бал — ${PASS}%.`
+        : `${TOTAL} питань з усіх тем у пропорції до їх обсягу. Правильність і розбір — лише після завершення. Умовний прохідний бал у симуляторі — ${PASS}%.` }),
       E ? h("div", { class: "notice" },
         h("b", { text: "Є незавершена спроба. " }), `Відповіли на ${Object.keys(E.answers).length} із ${E.items.length}. `,
         h("div", { class: "btn-row", style: "margin-top:10px" },
           h("button", { class: "btn primary", type: "button", onclick: () => runExam(E) }, "Продовжити"),
           h("button", { class: "btn danger", type: "button", onclick: async () => { if (await modal("Скасувати спробу?", "Прогрес поточної спроби буде втрачено.", [{ label: "Скасувати", value: true, cls: "danger" }, { label: "Назад", value: false }])) { load().exam = null; save(); renderStart(); } } }, "Скасувати спробу"))) : null,
       h("div", { class: "card" },
-        h("div", { class: "opt-row", style: "margin:0 0 16px" }, h("div", null, h("label", { text: "Час" }), seg)),
+        h("div", { class: "opt-row", style: "margin:0 0 16px" },
+          h("div", null, h("label", { text: "Що складаємо" }), scopeSeg), h("div", null, h("label", { text: "Час" }), seg)),
+        scope === "tzi" ? h("div", { style: "margin:0 0 16px" }, h("label", { text: "Лекції для іспиту (можна кілька)" }), lecBox) : null,
         h("div", { class: "btn-row" }, h("button", { class: "btn primary", type: "button", onclick: begin }, "Почати іспит"))));
   }
   function begin() {
-    const E = { items: compose(), answers: {}, flags: {}, cur: 0, spent: 0, limitSec: limitMin * 60 };
+    const E = { scope, items: compose(), answers: {}, flags: {}, cur: 0, spent: 0, limitSec: limitMin * 60 };
     load().exam = E; save();
     runExam(E);
   }
@@ -107,7 +135,7 @@
     }
 
     app.replaceChildren(
-      h("div", { class: "qtop" }, h("h1", { style: "margin:0;font-size:24px", text: "ЄДКІ симулятор" }), timerEl),
+      h("div", { class: "qtop" }, h("h1", { style: "margin:0;font-size:24px", text: title(E.scope) }), timerEl),
       h("div", { class: "progress" }, h("i", { id: "pg" })),
       h("div", { class: "exam-layout" }, h("div", { class: "card" }, body), h("div", { class: "card sticky-side" }, side)));
     const pg = app.querySelector("#pg");
@@ -130,19 +158,20 @@
   function finish(E, timeUp) {
     clear();
     const n = E.items.length;
-    const byTopic = {}, rows = [], wrong = [];
+    const byTopic = {}, rows = [], wrong = [], tz = E.scope === "tzi";
     let correct = 0;
     E.items.forEach((it, i) => {
       const q = byId[it.id], p = prepare(q, it.order), a = E.answers[i];
       const ok = a !== undefined && p.opts[a].ok;
-      const bt = (byTopic[q.t] = byTopic[q.t] || [0, 0]);
+      const bkey = tz ? (q.l ? "l" + q.l : "l0") : q.t;
+      const bt = (byTopic[bkey] = byTopic[bkey] || [0, 0]);
       bt[1]++;
       if (ok) { correct++; bt[0]++; }
       else wrong.push(q.id);
       if (a !== undefined) record(q.id, ok);
       rows.push({ q, p, a, ok });
     });
-    const res = { ts: Date.now(), total: n, correct, pct: pct(correct, n), duration: E.spent, byTopic, wrong };
+    const res = { ts: Date.now(), total: n, correct, pct: pct(correct, n), duration: E.spent, byTopic, wrong, scope: E.scope || "all" };
     const S = load();
     S.history.unshift(res); S.history = S.history.slice(0, 100);
     S.exam = null; save();
@@ -171,7 +200,7 @@
     drawTog(); drawList();
 
     app.replaceChildren(
-      h("h1", { text: "Результат іспиту" }),
+      h("h1", { text: res.scope === "tzi" ? "Результат: іспит з ТЗІ" : "Результат іспиту" }),
       timeUp ? h("div", { class: "notice", text: "Час вичерпано — іспит завершено автоматично." }) : null,
       h("div", { class: "card" }, h("div", { class: "score" },
         h("div", { class: "ring", style: `--p:${res.pct};--ringc:${pass ? "var(--ok)" : "var(--bad)"}` }, h("span", { text: res.pct + "%" })),
@@ -179,10 +208,10 @@
           h("span", { class: "verdict " + (pass ? "ok" : "bad"), text: pass ? "Склав(ла)" : "Не склав(ла)" }),
           h("p", { style: "margin:8px 0 0", text: `Правильно: ${res.correct} із ${res.total}. Час: ${fmtTime(res.duration)}.` }),
           h("p", { class: "muted small", style: "margin:4px 0 0", text: `Умовний поріг: ${PASS}%.` })))),
-      h("h2", { text: "За темами" }),
+      h("h2", { text: res.scope === "tzi" ? "За лекціями" : "За темами" }),
       h("div", { class: "card" }, h("table", null,
         h("thead", null, h("tr", null, h("th", { text: "Тема" }), h("th", { class: "num", text: "Правильно" }), h("th", { class: "num", text: "%" }))),
-        h("tbody", null, TOPICS.filter((t) => res.byTopic[t.key]).map((t) => { const [c, tot] = res.byTopic[t.key]; return h("tr", null, h("td", { text: t.name }), h("td", { class: "num", text: `${c}/${tot}` }), h("td", { class: "num", text: pct(c, tot) + "%" })); })))),
+        h("tbody", null, (res.scope === "tzi" ? Object.keys(res.byTopic).sort((x, y) => +x.slice(1) - +y.slice(1)).map((k) => ({ key: k, name: k === "l0" ? "Базові питання (з файлу)" : "Лекція " + k.slice(1) })) : TOPICS).filter((t) => res.byTopic[t.key]).map((t) => { const [c, tot] = res.byTopic[t.key]; return h("tr", null, h("td", { text: t.name }), h("td", { class: "num", text: `${c}/${tot}` }), h("td", { class: "num", text: pct(c, tot) + "%" })); })))),
       h("div", { class: "btn-row", style: "margin:20px 0" },
         h("button", { class: "btn primary", type: "button", onclick: renderStart }, "Нова спроба"),
         h("a", { class: "btn", href: "topics.html?mode=errors", style: "text-decoration:none" }, "Відпрацювати помилки")),

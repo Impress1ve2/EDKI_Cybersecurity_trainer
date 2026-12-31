@@ -10,6 +10,21 @@ from d1 import D1
 from d2 import D2
 from n1 import N1
 from n2 import N2
+from n3_L1 import L1
+from n3_L2 import L2
+from n3_L3 import L3
+from n3_L4 import L4
+from n3_L5 import L5
+from n3_L6 import L6
+from n3_L7 import L7
+from n3_L8 import L8
+from n3_L9 import L9
+from n3_L10 import L10
+from n3_L11 import L11
+from n3_L12 import L12
+from n3_L13 import L13
+# Питання за лекціями ТЗІ: (лекція, рядки). Додавайте нові лекції в КІНЕЦЬ цього списку.
+LECTURES = [(1, L1), (2, L2), (3, L3), (4, L4), (5, L5), (6, L6), (7, L7), (8, L8), (9, L9), (10, L10), (11, L11), (12, L12), (13, L13)]
 
 TOPICS = [
  ("tzi",    "Технічні засоби інформаційної безпеки (ТЗІ)"),
@@ -66,6 +81,17 @@ for k, row in enumerate(N1 + N2, 1):
     t, q, c, *w = row
     if t not in dict(TOPICS) or len(w) != 3 or len(set(w + [c])) != 4: problems.append("некоректне нове питання #%d: %s" % (k, q[:40]))
     out.append({"id": "n%d" % k, "t": t, "q": q, "a": [c] + w})
+
+k0 = len(N1) + len(N2)
+seen_q = {o["q"] for o in out}
+for num, rows in LECTURES:
+    for j, row in enumerate(rows, 1):
+        t, q, c, *w = row
+        if t not in dict(TOPICS) or len(w) != 3 or len(set(w + [c])) != 4: problems.append("некоректне питання лекції %d #%d: %s" % (num, j, q[:40]))
+        if q in seen_q: problems.append("дублікат питання лекції %d #%d: %s" % (num, j, q[:40]))
+        seen_q.add(q)
+        k0 += 1
+        out.append({"id": "n%d" % k0, "t": t, "q": q, "a": [c] + w, "l": num})
 
 if problems:
     print("ПРОБЛЕМИ:"); [print(" -", p) for p in problems]; sys.exit(1)

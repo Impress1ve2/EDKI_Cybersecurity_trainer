@@ -5,6 +5,10 @@
   let mode = ["smart", "all", "new", "errors", "marks"].includes(params.get("mode")) ? params.get("mode") : "smart";
   let order = "random";
   let limit = 0;
+  /* Фільтр за лекцією ТЗІ: "all" — без фільтра, число — номер лекції, 0 — базові питання без лекції. */
+  const lecNums = [...new Set(Q.filter((q) => q.l).map((q) => q.l))].sort((a, b) => a - b);
+  const lp = params.get("lec");
+  let lec = lp === null ? "all" : lp === "0" ? 0 : lecNums.includes(+lp) ? +lp : "all";
   let keyHandler = null;
 
   const stats = () => load().stats;
@@ -19,6 +23,7 @@
   }
   function poolFor(key) {
     let qs = key === "all" ? Q : Q.filter((q) => q.t === key);
+    if (lec !== "all") qs = qs.filter((q) => q.t === "tzi" && (q.l || 0) === lec);
     if (mode === "new") qs = qs.filter((q) => !stats()[q.id]);
     if (mode === "errors") qs = qs.filter((q) => isWrongNow(q.id));
     if (mode === "marks") qs = qs.filter((q) => EDKI.isMarked(q.id));
@@ -34,7 +39,8 @@
     const seg = (items, cur, set) => h("div", { class: "seg" }, items.map(([v, l]) =>
       h("button", { type: "button", "aria-pressed": String(cur === v), onclick: () => { set(v); renderSelect(); } }, l)));
     const card = (key, name) => {
-      const qs = key === "all" ? Q : Q.filter((q) => q.t === key);
+      let qs = key === "all" ? Q : Q.filter((q) => q.t === key);
+      if (lec !== "all") qs = qs.filter((q) => q.t === "tzi" && (q.l || 0) === lec);
       const s = stats();
       let ok = 0, bad = 0;
       qs.forEach((q) => { const r = s[q.id]; if (r) (r.ok ? ok++ : bad++); });
@@ -51,7 +57,12 @@
         h("div", null, h("label", { text: "Які питання" }), seg([["smart", "Розумний добір"], ["all", "Усі"], ["new", "Нові"], ["errors", "Мої помилки"], ["marks", "★ Закладки"]], mode, (v) => (mode = v))),
         h("div", null, h("label", { text: "Порядок" }), seg([["random", "Випадковий"], ["list", "За списком"]], order, (v) => (order = v))),
         h("div", null, h("label", { text: "Скільки питань" }), seg([[0, "Усі"], [10, "10"], [20, "20"], [50, "50"]], limit, (v) => (limit = v)))),
-      h("div", { class: "grid cols-2" }, card("all", "Усі теми (мікс)"), TOPICS.map((t) => card(t.key, t.name))));
+      lecNums.length ? h("div", { class: "opt-row", style: "margin-top:-4px" },
+        h("div", null, h("label", { text: "Лекція з ТЗІ" }),
+          seg([["all", "Усі"], ...lecNums.map((n) => [n, String(n)]), [0, "Базові"]], lec, (v) => (lec = v)),
+          h("p", { class: "muted small", style: "margin:6px 0 0", text: lec === "all" ? "Оберіть номер лекції, щоб тренувати лише її питання." : lec === 0 ? "Питання з початкового файлу (без прив'язки до лекції)." : `Лише питання лекції ${lec}.` }))) : null,
+      h("div", { class: "grid cols-2" }, card("all", lec === "all" ? "Усі теми (мікс)" : lec === 0 ? "ТЗІ: базові питання" : `Лекція ${lec} (ТЗІ)`),
+        (lec === "all" ? TOPICS : TOPICS.filter((t) => t.key === "tzi")).map((t) => card(t.key, t.name))));
   }
 
   /* ---------- сесія ---------- */
@@ -135,6 +146,6 @@
   }
 
   const tp = params.get("topic");
-  const tt = tp === "all" ? "Усі теми (мікс)" : (TOPICS.find((x) => x.key === tp) || {}).name;
+  const tt = tp === "all" ? (lec === "all" ? "Усі теми (мікс)" : lec === 0 ? "ТЗІ: базові питання" : `Лекція ${lec} (ТЗІ)`) : (TOPICS.find((x) => x.key === tp) || {}).name;
   if (tt && poolFor(tp).length) start(tp, tt); else renderSelect();
 })();
